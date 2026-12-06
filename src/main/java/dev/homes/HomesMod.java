@@ -37,6 +37,10 @@ public final class HomesMod implements ModInitializer {
     static final int MAX_HOMES = 5;     // homes per player
     static final int PAGE_SIZE = 3;     // entries per page before "Show More"
     static final int MAX_NAME = 32;     // longest home name
+    static final int ICONS_PER_PAGE = 9; // 3x3 icon chooser
+    static final int MENU_BTN = 95;     // button width on the main menu (4 across)
+    static final int DETAIL_BTN = 150;  // button width on the home screen (2 across)
+    static final int ICON_BTN = 120;    // button width in the icon chooser (3 across)
     static final String DEFAULT_ICON = "minecraft:white_bed";
     // ------------------------------------------------
 
@@ -146,8 +150,12 @@ public final class HomesMod implements ModInitializer {
                 switch (action) {
                     case "open" -> detail(server, p, h);
                     case "tp" -> teleport(server, p, h);
-                    case "icon" -> iconChooser(server, p, h, "");
-                    case "iconsearch" -> iconChooser(server, p, h, a2);
+                    case "icon" -> iconChooser(server, p, h, "", 0);
+                    case "iconsearch" -> iconChooser(server, p, h, a2, 0);
+                    case "iconpage" -> {
+                        String[] pq = a2.split(" ", 2);
+                        iconChooser(server, p, h, pq.length > 1 ? pq[1] : "", parseInt(pq[0], 0));
+                    }
                     case "icondefault" -> {
                         h.icon = null;
                         save();
@@ -240,17 +248,17 @@ public final class HomesMod implements ModInitializer {
 
         List<String> entries = new ArrayList<>();
         for (Home h : homes) {
-            entries.add(button(label(h.icon, h.name), null, 125, run("homesui open " + h.id)));
+            entries.add(button(label(h.icon, h.name), null, MENU_BTN, run("homesui open " + h.id)));
         }
         String newHome = full
-                ? button(colored("New Home", "dark_gray"), q("You have reached your home limit"), 125, run("homesui menu " + page))
-                : button(q("New Home"), q("Set a new home here"), 125, run("homesui new"));
+                ? button(colored("New Home", "dark_gray"), q("You have reached your home limit"), MENU_BTN, run("homesui menu " + page))
+                : button(q("New Home"), q("Set a new home here"), MENU_BTN, run("homesui new"));
         entries.add(Math.min(1, entries.size()), newHome);
 
         int pages = (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE;
         int pg = Math.floorMod(page, pages);
         List<String> actions = new ArrayList<>(entries.subList(pg * PAGE_SIZE, Math.min(entries.size(), (pg + 1) * PAGE_SIZE)));
-        if (pages > 1) actions.add(button(q("Show More"), null, 125, run("homesui menu " + (pg + 1))));
+        if (pages > 1) actions.add(button(q("Show More"), null, MENU_BTN, run("homesui menu " + (pg + 1))));
 
         show(server, p, "{type:\"minecraft:multi_action\",title:" + q("Homes")
                 + ",body:[" + itemBody(DEFAULT_ICON) + "]"
@@ -259,36 +267,54 @@ public final class HomesMod implements ModInitializer {
 
     private void detail(MinecraftServer server, ServerPlayer p, Home h) {
         List<String> actions = List.of(
-                button(q("Teleport"), null, 275, run("homesui tp " + h.id)),
-                button(q("Change Icon"), null, 275, run("homesui icon " + h.id)),
-                button(q("Rename"), null, 275, run("homesui rename " + h.id)),
-                button(colored("Delete", "red"), null, 275, run("homesui delete " + h.id)));
+                button(q("Teleport"), null, DETAIL_BTN, run("homesui tp " + h.id)),
+                button(q("Change Icon"), null, DETAIL_BTN, run("homesui icon " + h.id)),
+                button(q("Rename"), null, DETAIL_BTN, run("homesui rename " + h.id)),
+                button(colored("Delete", "red"), null, DETAIL_BTN, run("homesui delete " + h.id)));
         show(server, p, "{type:\"minecraft:multi_action\",title:" + q(h.name)
                 + ",body:[" + itemBody(h.icon == null ? DEFAULT_ICON : h.icon) + "]"
                 + ",actions:[" + String.join(",", actions) + "],columns:2"
-                + ",exit_action:" + button(q("Back"), null, 275, run("homesui menu 0")) + "}");
+                + ",exit_action:" + button(q("Back"), null, DETAIL_BTN, run("homesui menu 0")) + "}");
     }
 
-    private void iconChooser(MinecraftServer server, ServerPlayer p, Home h, String query) {
+    private void iconChooser(MinecraftServer server, ServerPlayer p, Home h, String query, int page) {
         ensureIcons();
         String qLower = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
 
-        List<String> actions = new ArrayList<>();
-        actions.add(button(q("Search"), null, 150, dyn("homesui iconsearch " + h.id + " $(search)")));
-        actions.add(button(q("Default"), null, 150, run("homesui icondefault " + h.id)));
-        actions.add(button(q("Back"), null, 150, run("homesui open " + h.id)));
+        List<String> matches = new ArrayList<>();
         for (String id : iconIds) {
-            String pretty = pretty(id);
-            if (!qLower.isEmpty() && !pretty.toLowerCase(Locale.ROOT).contains(qLower)) continue;
-            actions.add(button(label(id, pretty), null, 150, run("homesui iconpick " + h.id + " " + id)));
+            if (qLower.isEmpty() || pretty(id).toLowerCase(Locale.ROOT).contains(qLower)) matches.add(id);
         }
+        int pages = Math.max(1, (matches.size() + ICONS_PER_PAGE - 1) / ICONS_PER_PAGE);
+        int pg = Math.floorMod(page, pages);
 
-        String input = "{type:\"minecraft:text\",key:\"search\",label:" + q("Search") + ",width:300,initial:"
+        List<String> actions = new ArrayList<>();
+        // the 3x3 grid
+        int from = pg * ICONS_PER_PAGE;
+        int to = Math.min(matches.size(), from + ICONS_PER_PAGE);
+        for (int i = from; i < to; i++) {
+            String id = matches.get(i);
+            String pretty = pretty(id);
+            actions.add(button(label(id, pretty), q(pretty), ICON_BTN, run("homesui iconpick " + h.id + " " + id)));
+        }
+        // pad empty slots so the buttons below stay in their own rows
+        while (actions.size() % 3 != 0) {
+            actions.add(button(colored(" ", "gray"), null, ICON_BTN, run("homesui iconpage " + h.id + " " + pg + " " + qLower)));
+        }
+        // navigation: the text box is read live ($(search)) so typing then paging keeps what you typed
+        actions.add(button(q("< Prev"), null, ICON_BTN, dyn("homesui iconpage " + h.id + " " + (pg - 1) + " $(search)")));
+        actions.add(button(q((pg + 1) + " / " + pages), null, ICON_BTN, run("homesui iconpage " + h.id + " " + pg + " " + qLower)));
+        actions.add(button(q("Next >"), null, ICON_BTN, dyn("homesui iconpage " + h.id + " " + (pg + 1) + " $(search)")));
+        actions.add(button(q("Search"), null, ICON_BTN, dyn("homesui iconsearch " + h.id + " $(search)")));
+        actions.add(button(q("Default"), null, ICON_BTN, run("homesui icondefault " + h.id)));
+        actions.add(button(q("Back"), null, ICON_BTN, run("homesui open " + h.id)));
+
+        String input = "{type:\"minecraft:text\",key:\"search\",label:" + q("Search") + ",width:360,initial:"
                 + q(qLower) + ",max_length:" + MAX_NAME + "}";
         show(server, p, "{type:\"minecraft:multi_action\",title:" + q("Choose Icon")
                 + ",body:[" + itemBody(h.icon == null ? DEFAULT_ICON : h.icon) + "]"
                 + ",inputs:[" + input + "]"
-                + ",actions:[" + String.join(",", actions) + "],columns:4}");
+                + ",actions:[" + String.join(",", actions) + "],columns:3}");
     }
 
     private void rename(MinecraftServer server, ServerPlayer p, Home h) {
@@ -301,6 +327,7 @@ public final class HomesMod implements ModInitializer {
     }
 
     private void show(MinecraftServer server, ServerPlayer p, String dialogSnbt) {
+        // A player NAME selects only players; a UUID selector counts as "any entity" and /dialog rejects it.
         runAsServer(server, "dialog show " + p.getName().getString() + " " + dialogSnbt);
     }
 
@@ -353,12 +380,12 @@ public final class HomesMod implements ModInitializer {
             "mangrove", "cherry", "pale_oak", "bamboo", "crimson", "warped");
     private static final List<String> SHAPE_SUFFIXES = List.of("_fence_gate", "_fence", "_stairs", "_slab",
             "_button", "_pressure_plate", "_wall");
-    private static final List<String> ITEM_TEXTURE_SUFFIXES = List.of("_door", "_sapling", "_bed", "_banner",
-            "_sign", "_hanging_sign", "_candle", "_boat");
-    private static final Set<String> ITEM_TEXTURE_BLOCKS = Set.of("rail", "powered_rail", "detector_rail",
-            "activator_rail", "torch", "soul_torch", "redstone_torch", "lantern", "soul_lantern", "chain",
-            "hopper", "cauldron", "brewing_stand", "flower_pot", "repeater", "comparator", "campfire",
-            "soul_campfire", "bell", "sugar_cane", "bamboo", "cake", "candle");
+    // items that have their own picture in the items atlas (everything else uses the blocks atlas)
+    private static final List<String> ITEM_TEXTURE_SUFFIXES = List.of("_door", "_sign", "_hanging_sign", "_boat",
+            "_chest_boat", "_raft", "_chest_raft");
+    private static final Set<String> ITEM_TEXTURE_BLOCKS = Set.of("cauldron", "brewing_stand", "flower_pot",
+            "hopper", "repeater", "comparator", "campfire", "soul_campfire", "bell", "sugar_cane", "cake",
+            "bamboo", "candle");
 
     private void ensureIcons() {
         if (iconIds != null) return;
@@ -397,7 +424,12 @@ public final class HomesMod implements ModInitializer {
         String atlas = "minecraft:items";
         String path = "item/" + name;
 
-        if (blockItemIds.contains(id)) {
+        if (name.endsWith("_bed") || name.endsWith("_banner")) {
+            // beds and banners have no flat picture, so show their colour as wool
+            String color = name.substring(0, name.lastIndexOf('_'));
+            atlas = "minecraft:blocks";
+            path = "block/" + color + "_wool";
+        } else if (blockItemIds.contains(id)) {
             boolean itemTextured = ITEM_TEXTURE_BLOCKS.contains(name)
                     || ITEM_TEXTURE_SUFFIXES.stream().anyMatch(name::endsWith);
             if (!itemTextured) {
@@ -411,6 +443,8 @@ public final class HomesMod implements ModInitializer {
                         break;
                     }
                 }
+                if (base.endsWith("_wood")) base = base.substring(0, base.length() - 5) + "_log";
+                else if (base.endsWith("_hyphae")) base = base.substring(0, base.length() - 7) + "_stem";
                 path = "block/" + base;
             }
         }
