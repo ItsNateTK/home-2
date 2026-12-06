@@ -301,7 +301,7 @@ public final class HomesMod implements ModInitializer {
     }
 
     private void show(MinecraftServer server, ServerPlayer p, String dialogSnbt) {
-        runAsServer(server, "dialog show " + p.getStringUUID() + " " + dialogSnbt);
+        runAsServer(server, "dialog show " + p.getName().getString() + " " + dialogSnbt);
     }
 
     private boolean runAsServer(MinecraftServer server, String command) {
