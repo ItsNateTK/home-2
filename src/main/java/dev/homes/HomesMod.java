@@ -34,12 +34,11 @@ import java.util.*;
 public final class HomesMod implements ModInitializer {
 
     // ---- settings you can change, then rebuild ----
-    static final int MAX_HOMES = 5;     // homes per player
-    static final int PAGE_SIZE = 3;     // entries per page before "Show More"
+    static final int SLOTS = 90;        // number of home slots
+    static final int COLUMNS = 6;       // slots per row on the main screen
+    static final int GRID_BTN = 64;     // button width on the main screen (6 across). Make it smaller if it runs off your screen.
     static final int MAX_NAME = 32;     // longest home name
-    static final boolean NEWEST_FIRST = true; // newest home sits next to "New Home"; false = oldest first
     static final int ICONS_PER_PAGE = 9; // 3x3 icon chooser
-    static final int MENU_BTN = 95;     // button width on the main menu (4 across)
     static final int DETAIL_BTN = 150;  // button width on the home screen (2 across)
     static final int ICON_BTN = 120;    // button width in the icon chooser (3 across)
     static final String DEFAULT_ICON = "minecraft:white_bed";
@@ -141,7 +140,7 @@ public final class HomesMod implements ModInitializer {
 
         switch (action) {
             case "menu" -> menu(server, p, parseInt(a1, 0));
-            case "new" -> createHome(server, p);
+            case "new" -> createHome(server, p, parseInt(a1, -1));
             default -> {
                 Home h = find(p, a1);
                 if (h == null) {
@@ -190,34 +189,21 @@ public final class HomesMod implements ModInitializer {
         }
     }
 
-    private void createHome(MinecraftServer server, ServerPlayer p) {
-        List<Home> list = homesOf(p);
-        if (list.size() >= MAX_HOMES) {
-            p.sendSystemMessage(Component.literal("You have reached your home limit."));
+    private void createHome(MinecraftServer server, ServerPlayer p, int slot) {
+        if (slot < 1 || slot > SLOTS || find(p, String.valueOf(slot)) != null) {
             menu(server, p, 0);
             return;
         }
-        int id = list.stream().mapToInt(h -> h.id).max().orElse(0) + 1;
-        int n = list.size() + 1;
-        String name;
-        while (true) {
-            final String candidate = "Home " + n;
-            if (list.stream().noneMatch(h -> h.name.equalsIgnoreCase(candidate))) {
-                name = candidate;
-                break;
-            }
-            n++;
-        }
         Home h = new Home();
-        h.id = id;
-        h.name = name;
+        h.id = slot;
+        h.name = "Home " + slot;
         h.dim = dimensionOf(p);
         h.x = p.getX();
         h.y = p.getY();
         h.z = p.getZ();
         h.yaw = p.getYRot();
         h.pitch = p.getXRot();
-        list.add(h);
+        homesOf(p).add(h);
         save();
         p.sendSystemMessage(Component.literal("Set " + h.name + " at your current location."));
         detail(server, p, h);
@@ -244,28 +230,22 @@ public final class HomesMod implements ModInitializer {
     // ------------------------------------------------------------- dialogs
 
     private void menu(MinecraftServer server, ServerPlayer p, int page) {
-        List<Home> homes = homesOf(p);
-        boolean full = homes.size() >= MAX_HOMES;
+        Map<Integer, Home> bySlot = new HashMap<>();
+        for (Home h : homesOf(p)) bySlot.put(h.id, h);
 
-        List<String> entries = new ArrayList<>();
-        List<Home> ordered = new ArrayList<>(homes);
-        if (NEWEST_FIRST) Collections.reverse(ordered);
-        for (Home h : ordered) {
-            entries.add(button(label(h.icon, h.name), null, MENU_BTN, run("homesui open " + h.id)));
+        List<String> actions = new ArrayList<>();
+        for (int slot = 1; slot <= SLOTS; slot++) {
+            Home h = bySlot.get(slot);
+            if (h != null) {
+                actions.add(button(label(h.icon, h.name), q(h.name), GRID_BTN, run("homesui open " + h.id)));
+            } else {
+                actions.add(button(colored("New Home", "dark_gray"), q("Set a home here"), GRID_BTN, run("homesui new " + slot)));
+            }
         }
-        String newHome = full
-                ? button(colored("New Home", "dark_gray"), q("You have reached your home limit"), MENU_BTN, run("homesui menu " + page))
-                : button(q("New Home"), q("Set a new home here"), MENU_BTN, run("homesui new"));
-        entries.add(0, newHome); // always the leftmost slot
-
-        int pages = (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE;
-        int pg = Math.floorMod(page, pages);
-        List<String> actions = new ArrayList<>(entries.subList(pg * PAGE_SIZE, Math.min(entries.size(), (pg + 1) * PAGE_SIZE)));
-        if (pages > 1) actions.add(button(q("Show More"), null, MENU_BTN, run("homesui menu " + (pg + 1))));
 
         show(server, p, "{type:\"minecraft:multi_action\",title:" + q("Homes")
                 + ",body:[" + itemBody(DEFAULT_ICON) + "]"
-                + ",actions:[" + String.join(",", actions) + "],columns:4}");
+                + ",actions:[" + String.join(",", actions) + "],columns:" + COLUMNS + "}");
     }
 
     private void detail(MinecraftServer server, ServerPlayer p, Home h) {
