@@ -37,6 +37,7 @@ public final class HomesMod implements ModInitializer {
     static final int MAX_HOMES = 5;     // homes per player
     static final int PAGE_SIZE = 3;     // entries per page before "Show More"
     static final int MAX_NAME = 32;     // longest home name
+    static final boolean NEWEST_FIRST = true; // newest home sits next to "New Home"; false = oldest first
     static final int ICONS_PER_PAGE = 9; // 3x3 icon chooser
     static final int MENU_BTN = 95;     // button width on the main menu (4 across)
     static final int DETAIL_BTN = 150;  // button width on the home screen (2 across)
@@ -247,13 +248,15 @@ public final class HomesMod implements ModInitializer {
         boolean full = homes.size() >= MAX_HOMES;
 
         List<String> entries = new ArrayList<>();
-        for (Home h : homes) {
+        List<Home> ordered = new ArrayList<>(homes);
+        if (NEWEST_FIRST) Collections.reverse(ordered);
+        for (Home h : ordered) {
             entries.add(button(label(h.icon, h.name), null, MENU_BTN, run("homesui open " + h.id)));
         }
         String newHome = full
                 ? button(colored("New Home", "dark_gray"), q("You have reached your home limit"), MENU_BTN, run("homesui menu " + page))
                 : button(q("New Home"), q("Set a new home here"), MENU_BTN, run("homesui new"));
-        entries.add(Math.min(1, entries.size()), newHome);
+        entries.add(0, newHome); // always the leftmost slot
 
         int pages = (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE;
         int pg = Math.floorMod(page, pages);
@@ -333,7 +336,7 @@ public final class HomesMod implements ModInitializer {
 
     private boolean runAsServer(MinecraftServer server, String command) {
         try {
-            server.getCommands().getDispatcher().execute(command, server.createCommandSourceStack());
+            server.getCommands().getDispatcher().execute(command, server.createCommandSourceStack().withSuppressedOutput());
             return true;
         } catch (CommandSyntaxException e) {
             String shown = command.length() > 300 ? command.substring(0, 300) + "..." : command;
